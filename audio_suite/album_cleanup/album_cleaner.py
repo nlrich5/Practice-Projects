@@ -29,11 +29,13 @@ def extract_tracks(html_path: Path) -> list[Track]:
 	soup = BeautifulSoup(html_path.read_text(encoding="utf-8"), "html.parser")
 	tracks: list[Track] = []
 	number_offset = 0
+	artist_link = soup.select_one(".releaseheader .subheader a[href*='/artist/']")
+	release_artist = artist_link.get_text(" ", strip=True) if artist_link else ""
 	for table in soup.select("table.tbl.medium"):
 		table_tracks = []
 		for row in table.select("tr[id]"):
 			cells = row.find_all("td", recursive=False)
-			if len(cells) < 3:
+			if len(cells) < 2:
 				continue
 			number_text = cells[0].get_text(strip=True)
 			if not re.fullmatch(r"\d+", number_text):
@@ -42,9 +44,8 @@ def extract_tracks(html_path: Path) -> list[Track]:
 			if title_link is None:
 				continue
 			title = title_link.get_text(" ", strip=True)
-			artist = cells[2].get_text(" ", strip=True)
-			if title and artist:
-				table_tracks.append(Track(int(number_text) + number_offset, title, artist))
+			if title:
+				table_tracks.append(Track(int(number_text) + number_offset, title, release_artist))
 		tracks.extend(table_tracks)
 		if table_tracks:
 			number_offset = max(track.number for track in table_tracks)
@@ -55,7 +56,13 @@ def extract_tracks(html_path: Path) -> list[Track]:
 
 def match_track(media_path: Path, tracks: list[Track]) -> Track:
 	filename_key = normalized(media_path.stem)
-	candidates = [track for track in tracks if normalized(track.title) in filename_key]
+	candidates = []
+	for track in tracks:
+		title_key = normalized(track.title)
+		if title_key and title_key in filename_key:
+			candidates.append(track)
+		elif not title_key and track.title and track.title.casefold() in media_path.stem.casefold():
+			candidates.append(track)
 	file_number = re.match(r"\s*(\d+)", media_path.stem)
 	if file_number:
 		numbered = [track for track in candidates if track.number == int(file_number.group(1))]
